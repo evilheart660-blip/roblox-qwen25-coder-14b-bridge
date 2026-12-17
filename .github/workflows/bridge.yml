@@ -1,0 +1,61 @@
+name: Start Qwen2.5-Coder 14B Bridge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl start ollama
+
+      - name: Download the requested model
+        run: ollama pull qwen2.5-coder:14b
+
+      - name: Install bridge dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Start authenticated API bridge
+        env:
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+        run: |
+          test -n "$BRIDGE_TOKEN" || { echo "Add BRIDGE_TOKEN in repository Actions secrets."; exit 1; }
+          nohup uvicorn app:app --host 127.0.0.1 --port 8000 > bridge.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+
+      - name: Start temporary authenticated tunnel
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 > tunnel.log 2>&1 &
+          for i in $(seq 1 90); do
+            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
+            if [ -n "$URL" ]; then
+              echo "BRIDGE_URL=$URL"
+              echo "OpenAI-compatible base URL: $URL/v1"
+              break
+            fi
+            sleep 2
+          done
+          test -n "$URL" || { cat tunnel.log; exit 1; }
+
+      - name: Keep bridge available until the workflow is stopped
+        run: |
+          echo "Bridge is ready. Stop this workflow from the Actions page when finished."
+          while true; do
+            sleep 60
+          done
