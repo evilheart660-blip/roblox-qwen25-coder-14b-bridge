@@ -10,37 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  prepare-model:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Install Ollama
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          sudo systemctl stop ollama || true
-          mkdir -p "$HOME/.ollama/models"
-          nohup env OLLAMA_MODELS="$HOME/.ollama/models" OLLAMA_HOST=127.0.0.1:11434 ollama serve > ollama.log 2>&1 &
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
-              break
-            fi
-            sleep 2
-          done
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-
-      - name: Restore saved Qwen model cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ollama/models
-          key: ollama-qwen25-coder-14b-v1
-
-      - name: Ensure requested model is present
-        run: |
-          ollama pull qwen2.5-coder:14b
-          ollama list
-          du -sh "$HOME/.ollama/models"
-
   bridge:
-    needs: prepare-model
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -49,26 +19,10 @@ jobs:
       - name: Install Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          sudo systemctl stop ollama || true
-          mkdir -p "$HOME/.ollama/models"
+          sudo systemctl start ollama
 
-      - name: Restore saved Qwen model cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ollama/models
-          key: ollama-qwen25-coder-14b-v1
-
-      - name: Start Ollama with the restored model
-        run: |
-          nohup env OLLAMA_MODELS="$HOME/.ollama/models" OLLAMA_HOST=127.0.0.1:11434 ollama serve > ollama.log 2>&1 &
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
-              break
-            fi
-            sleep 2
-          done
-          ollama list
-          ollama show qwen2.5-coder:14b
+      - name: Download the requested model
+        run: ollama pull qwen2.5-coder:14b
 
       - name: Install bridge dependencies
         run: |
