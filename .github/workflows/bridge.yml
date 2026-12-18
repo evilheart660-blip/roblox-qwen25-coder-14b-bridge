@@ -75,7 +75,7 @@ jobs:
           nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 > tunnel.log 2>&1 &
           URL=""
           for i in $(seq 1 90); do
-            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\\.trycloudflare\\.com' tunnel.log | head -n 1 || true)
+            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
             if [ -n "$URL" ]; then
               echo "BRIDGE_URL=$URL"
               echo "OpenAI-compatible base URL: $URL/v1"
