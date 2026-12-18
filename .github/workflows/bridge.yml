@@ -29,11 +29,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Start authenticated API bridge
+      - name: Start authenticated OpenAI-compatible API
         env:
           BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
         run: |
-          test -n "$BRIDGE_TOKEN" || { echo "Add BRIDGE_TOKEN in repository Actions secrets."; exit 1; }
+          test -n "$BRIDGE_TOKEN" || { echo "BRIDGE_TOKEN repository secret is missing."; exit 1; }
           nohup uvicorn app:app --host 127.0.0.1 --port 8000 > bridge.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
@@ -42,14 +42,40 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/v1/models -H "Authorization: Bearer $BRIDGE_TOKEN"
+
+      - name: Verify a real OpenAI-format chat completion
+        env:
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+        run: |
+          curl --fail --silent --show-error --max-time 240 \
+            http://127.0.0.1:8000/v1/chat/completions \
+            -H "Authorization: Bearer $BRIDGE_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"model":"qwen2.5-coder:14b","messages":[{"role":"user","content":"Reply with exactly: API_OK"}],"stream":false}' \
+            -o chat-test.json
+          python - <<'PY'
+          import json
+          with open("chat-test.json", encoding="utf-8") as f:
+              data = json.load(f)
+          answer = data["choices"][0]["message"]["content"]
+          if not answer or not answer.strip():
+              raise SystemExit("Chat completion returned an empty answer")
+          print("OpenAI-compatible chat test passed.")
+          print("Model:", data.get("model", "qwen2.5-coder:14b"))
+          print("Response:", answer[:200])
+          PY
 
       - name: Start temporary authenticated tunnel
+        env:
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
         run: |
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
           chmod +x cloudflared
           nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 > tunnel.log 2>&1 &
+          URL=""
           for i in $(seq 1 90); do
-            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
+            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\\.trycloudflare\\.com' tunnel.log | head -n 1 || true)
             if [ -n "$URL" ]; then
               echo "BRIDGE_URL=$URL"
               echo "OpenAI-compatible base URL: $URL/v1"
@@ -58,10 +84,21 @@ jobs:
             sleep 2
           done
           test -n "$URL" || { cat tunnel.log; exit 1; }
+          for i in $(seq 1 15); do
+            if curl -fsS "$URL/v1/models" -H "Authorization: Bearer $BRIDGE_TOKEN"; then
+              echo
+              echo "External API check passed."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Tunnel started, but external API check failed."
+          cat tunnel.log
+          exit 1
 
       - name: Keep bridge available until the workflow is stopped
         run: |
-          echo "Bridge is ready. Stop this workflow from the Actions page when finished."
+          echo "Bridge is ready. Base URL is printed above. Stop this workflow from the Actions page when finished."
           while true; do
             sleep 60
           done
