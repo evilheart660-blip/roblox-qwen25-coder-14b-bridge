@@ -77,22 +77,51 @@ jobs:
           for i in $(seq 1 90); do
             URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
             if [ -n "$URL" ]; then
-              echo "BRIDGE_URL=$URL"
-              echo "OpenAI-compatible base URL: $URL/v1"
               break
             fi
             sleep 2
           done
           test -n "$URL" || { cat tunnel.log; exit 1; }
-          for i in $(seq 1 15); do
-            if curl -fsS "$URL/v1/models" -H "Authorization: Bearer $BRIDGE_TOKEN"; then
-              echo
+
+          HOST="${URL#https://}"
+          echo "BRIDGE_URL=$URL"
+          echo "OpenAI-compatible base URL: $URL/v1"
+
+          # Quick Tunnel prints its URL before the hostname is necessarily
+          # visible in public DNS. Resolve through Cloudflare DoH, then use
+          # curl --resolve to avoid a stale NXDOMAIN in the runner resolver.
+          PUBLIC_IP=""
+          for i in $(seq 1 90); do
+            DNS_JSON=$(curl -fsS --connect-timeout 5 --max-time 10 \
+              -H "accept: application/dns-json" \
+              "https://cloudflare-dns.com/dns-query?name=${HOST}&type=A" || true)
+            PUBLIC_IP=$(printf '%s' "$DNS_JSON" | python -c 'import json,sys; d=json.load(sys.stdin); print(next((x["data"] for x in d.get("Answer",[]) if x.get("type")==1), ""))' 2>/dev/null || true)
+            if [ -n "$PUBLIC_IP" ]; then
+              echo "Public DNS resolved tunnel host to $PUBLIC_IP"
+              break
+            fi
+            sleep 4
+          done
+          test -n "$PUBLIC_IP" || { echo "Tunnel hostname did not appear in public DNS."; cat tunnel.log; exit 1; }
+
+          for i in $(seq 1 30); do
+            if curl --resolve "$HOST:443:$PUBLIC_IP" -fsS --connect-timeout 10 --max-time 20 \
+              "$URL/v1/models" -H "Authorization: Bearer $BRIDGE_TOKEN" -o public-models.json; then
+              python - <<'PY'
+          import json
+          with open("public-models.json", encoding="utf-8") as f:
+              data = json.load(f)
+          ids = [item.get("id") for item in data.get("data", [])]
+          if "qwen2.5-coder:14b" not in ids:
+              raise SystemExit(f"Public /v1/models returned unexpected models: {ids}")
+          print("External authenticated /v1/models check passed.")
+          PY
               echo "External API check passed."
               exit 0
             fi
-            sleep 2
+            sleep 4
           done
-          echo "Tunnel started, but external API check failed."
+          echo "Tunnel was created, but public /v1/models did not become reachable."
           cat tunnel.log
           exit 1
 
