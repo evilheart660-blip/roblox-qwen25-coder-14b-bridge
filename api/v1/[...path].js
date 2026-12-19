@@ -1,4 +1,4 @@
-const BACKEND_STATUS_URL = "https://raw.githubusercontent.com/evilheart660-blip/roblox-qwen25-coder-14b-bridge/main/backend.json";
+const BACKEND_STATUS_URL = "https://api.github.com/repos/evilheart660-blip/roblox-qwen25-coder-14b-bridge/contents/backend.json";
 
 export const config = { runtime: "nodejs" };
 
@@ -10,17 +10,30 @@ export default async function handler(req, res) {
   }
 
   try {
-    const statusResponse = await fetch(`${BACKEND_STATUS_URL}?_=${Date.now()}`, {
+    // Use GitHub's Contents API instead of raw.githubusercontent.com.
+    // The Contents API returns the current committed blob, avoiding stale raw-CDN copies.
+    const statusResponse = await fetch(`${BACKEND_STATUS_URL}?ref=main&nocache=${Date.now()}`, {
       cache: "no-store",
-      headers: { "cache-control": "no-cache" },
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Cache-Control": "no-cache",
+      },
       signal: AbortSignal.timeout(10000),
     });
 
     if (!statusResponse.ok) {
-      return res.status(503).json({ error: { message: "Qwen backend is not registered yet" } });
+      return res.status(503).json({ error: { message: "Could not read the active Qwen backend registry from GitHub" } });
     }
 
-    const status = await statusResponse.json();
+    const githubFile = await statusResponse.json();
+    if (typeof githubFile.content !== "string" || githubFile.encoding !== "base64") {
+      return res.status(503).json({ error: { message: "GitHub returned an invalid backend registry" } });
+    }
+
+    const registryText = Buffer.from(githubFile.content.replace(/\\n/g, ""), "base64").toString("utf8");
+    const status = JSON.parse(registryText);
+
     if (typeof status.url !== "string" || !status.url) {
       return res.status(503).json({ error: { message: "Qwen backend is not active; start the GitHub Actions workflow" } });
     }
