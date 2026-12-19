@@ -16,6 +16,7 @@ An authenticated OpenAI-compatible API for `qwen2.5-coder:14b`. Ollama runs on a
 - Model: `qwen2.5-coder:14b`
 - Chat: `POST /chat/completions`
 - Models: `GET /models`
+- Function tools: supported through the OpenAI `tools` field; tool calls are returned in `choices[0].message.tool_calls`. The client/agent executes the function and sends its result in the next request.
 - API key: the same value stored in the GitHub `BRIDGE_TOKEN` secret.
 
 Example:
@@ -33,3 +34,33 @@ curl "https://YOUR-PROJECT.vercel.app/api/v1/chat/completions" \
 - During runner restarts, the stable Vercel URL remains the same but Qwen may be unavailable.
 - The registry contains only the public tunnel URL, never the API token.
 - Vercel Hobby Functions have a maximum duration of five minutes. Very long generations can time out.
+
+## Function tool-calling example
+
+Send function definitions in the normal OpenAI-compatible request body. The model chooses whether to call a function and returns the call; the bridge does not execute user-supplied functions.
+
+```json
+{
+  "model": "qwen2.5-coder:14b",
+  "messages": [
+    {"role": "user", "content": "Look up the bridge status."}
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "lookup_bridge_status",
+        "description": "Look up the bridge status.",
+        "parameters": {
+          "type": "object",
+          "properties": {"service": {"type": "string"}},
+          "required": ["service"]
+        }
+      }
+    }
+  ],
+  "stream": false
+}
+```
+
+When the model requests a tool, read `choices[0].message.tool_calls`, execute only functions your application explicitly allows, then send the assistant tool-call message and tool result back in the next chat request. Validate tool names and arguments before execution.
