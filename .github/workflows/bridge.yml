@@ -127,8 +127,6 @@ jobs:
           exit 1
 
       - name: Publish the active tunnel URL for the Vercel gateway
-        env:
-          BRIDGE_URL: ${{ steps.tunnel.outputs.url }}
         run: |
           # The tunnel step writes the URL to GITHUB_ENV for this job.
           test -n "$BRIDGE_URL" || { echo "BRIDGE_URL is missing."; exit 1; }
@@ -142,7 +140,7 @@ jobs:
                   "url": os.environ["BRIDGE_URL"],
                   "updated_at": datetime.now(timezone.utc).isoformat()
               }, f, indent=2)
-              f.write("\\n")
+              f.write("\n")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
