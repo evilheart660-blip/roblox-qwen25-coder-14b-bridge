@@ -51,9 +51,15 @@ export default async function handler(req, res) {
     };
 
     if (req.method === "POST") {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      options.body = Buffer.concat(chunks);
+      if (req.body !== undefined) {
+        options.body = Buffer.isBuffer(req.body) || typeof req.body === "string"
+          ? req.body
+          : JSON.stringify(req.body);
+      } else {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        options.body = Buffer.concat(chunks);
+      }
     }
 
     const upstream = await fetch(target, options);
