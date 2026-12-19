@@ -10,8 +10,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // Use GitHub's Contents API instead of raw.githubusercontent.com.
-    // The Contents API returns the current committed blob, avoiding stale raw-CDN copies.
     const statusResponse = await fetch(`${BACKEND_STATUS_URL}?ref=main&nocache=${Date.now()}`, {
       cache: "no-store",
       headers: {
@@ -48,12 +46,16 @@ export default async function handler(req, res) {
       return res.status(503).json({ error: { message: "No valid active Qwen backend is registered" } });
     }
 
-    const routeParts = Array.isArray(req.query.path)
-      ? req.query.path
-      : [req.query.path || ""];
-    const route = routeParts.map((part) => encodeURIComponent(String(part))).join("/");
-    const target = new URL(`/v1/${route}`, backend);
-    target.search = new URL(req.url, "https://vercel.invalid").search;
+    // Derive the route from the actual request URL. This works even when
+    // the platform does not populate req.query.path for the catch-all route.
+    const incoming = new URL(req.url, "https://vercel.invalid");
+    const prefix = "/api/v1/";
+    if (!incoming.pathname.startsWith(prefix)) {
+      return res.status(404).json({ error: { message: "Unknown API route" } });
+    }
+    const routePath = incoming.pathname.slice(prefix.length);
+    const target = new URL(`/v1/${routePath}`, backend);
+    target.search = incoming.search;
 
     const headers = new Headers();
     if (req.headers.authorization) headers.set("authorization", req.headers.authorization);
