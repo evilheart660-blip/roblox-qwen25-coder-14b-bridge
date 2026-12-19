@@ -66,6 +66,58 @@ jobs:
           print("Response:", answer[:200])
           PY
 
+      - name: Verify OpenAI-compatible function tool calling
+        env:
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+        run: |
+          curl --fail --silent --show-error --max-time 240 \
+            http://127.0.0.1:8000/v1/chat/completions \
+            -H "Authorization: Bearer $BRIDGE_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "model": "qwen2.5-coder:14b",
+              "messages": [
+                {"role": "user", "content": "You must call the lookup_bridge_status function now with service set to qwen-bridge. Do not answer with ordinary text."}
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "lookup_bridge_status",
+                    "description": "Look up the health status of the Qwen bridge service.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "service": {"type": "string", "enum": ["qwen-bridge"]}
+                      },
+                      "required": ["service"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false,
+              "temperature": 0
+            }' -o tool-test.json
+          python - <<'PY'
+          import json
+          with open("tool-test.json", encoding="utf-8") as f:
+              data = json.load(f)
+          message = data["choices"][0]["message"]
+          calls = message.get("tool_calls") or []
+          if not any(
+              call.get("function", {}).get("name") == "lookup_bridge_status"
+              for call in calls
+          ):
+              raise SystemExit(
+                  "Tool calling test failed: model did not return "
+                  "lookup_bridge_status in message.tool_calls. "
+                  f"Response: {json.dumps(message)[:1200]}"
+              )
+          print("OpenAI-compatible function tool-calling test passed.")
+          print("Tool call:", json.dumps(calls[0], ensure_ascii=False))
+          PY
+
       - name: Start temporary authenticated tunnel
         env:
           BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
