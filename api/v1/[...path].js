@@ -3,6 +3,7 @@ const BACKEND_STATUS_URL = "https://raw.githubusercontent.com/evilheart660-blip/
 export const config = { runtime: "nodejs" };
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET" && req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: { message: "Method not allowed" } });
@@ -20,7 +21,10 @@ export default async function handler(req, res) {
     }
 
     const status = await statusResponse.json();
-    const backend = new URL(status.url || "");
+    if (typeof status.url !== "string" || !status.url) {
+      return res.status(503).json({ error: { message: "Qwen backend is not active; start the GitHub Actions workflow" } });
+    }
+    const backend = new URL(status.url);
 
     if (
       backend.protocol !== "https:" ||
