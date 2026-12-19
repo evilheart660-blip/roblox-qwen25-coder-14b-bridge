@@ -7,7 +7,7 @@ on:
       - .github/workflows/bridge.yml
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   bridge:
@@ -83,6 +83,7 @@ jobs:
           done
           test -n "$URL" || { cat tunnel.log; exit 1; }
 
+          echo "BRIDGE_URL=$URL" >> "$GITHUB_ENV"
           HOST="${URL#https://}"
           echo "BRIDGE_URL=$URL"
           echo "OpenAI-compatible base URL: $URL/v1"
@@ -124,6 +125,30 @@ jobs:
           echo "Tunnel was created, but public /v1/models did not become reachable."
           cat tunnel.log
           exit 1
+
+      - name: Publish the active tunnel URL for the Vercel gateway
+        env:
+          BRIDGE_URL: ${{ steps.tunnel.outputs.url }}
+        run: |
+          # The tunnel step writes the URL to GITHUB_ENV for this job.
+          test -n "$BRIDGE_URL" || { echo "BRIDGE_URL is missing."; exit 1; }
+          git fetch origin main
+          git checkout -B main origin/main
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          with open("backend.json", "w", encoding="utf-8") as f:
+              json.dump({
+                  "url": os.environ["BRIDGE_URL"],
+                  "updated_at": datetime.now(timezone.utc).isoformat()
+              }, f, indent=2)
+              f.write("\\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend.json
+          git commit -m "Publish active Qwen backend URL"
+          git push origin main
 
       - name: Keep bridge available until the workflow is stopped
         run: |
