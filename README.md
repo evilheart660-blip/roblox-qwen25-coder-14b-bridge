@@ -1,36 +1,35 @@
 # Qwen2.5-Coder 14B Bridge
 
-A single-model, authenticated OpenAI-compatible API bridge for `qwen2.5-coder:14b` running with Ollama on a GitHub Actions runner.
+An authenticated OpenAI-compatible API for `qwen2.5-coder:14b`. Ollama runs on a temporary GitHub Actions runner; a Vercel Function provides a stable gateway URL.
 
-## Setup
+## One-time setup
 
-1. Open **Settings → Secrets and variables → Actions** in this repository.
-2. Add a repository secret named `BRIDGE_TOKEN` with a long random value. Do not commit the token.
-3. Open **Actions → Start Qwen2.5-Coder 14B Bridge → Run workflow**.
-4. Wait for the workflow log line containing the temporary `https://....trycloudflare.com` URL.
-5. Use that URL as the OpenAI-compatible base URL, with `/v1` appended. Use the exact same value you saved as `BRIDGE_TOKEN` as the API key.
+1. In the GitHub repository, keep the existing `BRIDGE_TOKEN` Actions secret.
+2. Import this repository into your personal Vercel Hobby account and deploy it.
+3. The Vercel gateway URL is `https://YOUR-PROJECT.vercel.app/api/v1`.
+4. Start **Actions → Start Qwen2.5-Coder 14B Bridge → Run workflow**.
+5. The workflow publishes the current temporary Cloudflare tunnel URL to `backend.json`. The Vercel gateway reads that registry and forwards authenticated requests to the active backend.
 
-## API
+## OpenAI-compatible API
 
-- Base URL: `https://YOUR-TEMPORARY-TUNNEL.trycloudflare.com/v1`
+- Base URL: `https://YOUR-PROJECT.vercel.app/api/v1`
 - Model: `qwen2.5-coder:14b`
-- Chat: `POST /v1/chat/completions`
-- Models: `GET /v1/models`
-- Health: `GET /health`
+- Chat: `POST /chat/completions`
+- Models: `GET /models`
+- API key: the same value stored in the GitHub `BRIDGE_TOKEN` secret.
 
-Example request:
-
+Example:
 ```bash
-curl "$BRIDGE_BASE_URL/chat/completions" \
+curl "https://YOUR-PROJECT.vercel.app/api/v1/chat/completions" \
   -H "Authorization: Bearer $BRIDGE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model":"qwen2.5-coder:14b","messages":[{"role":"user","content":"Write a Python hello-world program"}]}'
 ```
 
-## Important
+## Limitations
 
-- This repository runs only `qwen2.5-coder:14b`; it does not add other models.
-- The tunnel URL is temporary and changes on a new workflow run.
-- The bridge requires the bearer token. Keep the repository secret private and never paste it into public issues or logs.
-- Stop the workflow from the Actions run page when finished. GitHub-hosted runners are temporary; this is not a permanent server.
-- The model is downloaded by the workflow onto the runner. It is not stored in this Git repository.
+- Vercel provides the stable gateway hostname; it does not host the Qwen model.
+- GitHub-hosted runners stop after six hours. Starting a new workflow downloads the model again and publishes a new backend URL.
+- During runner restarts, the stable Vercel URL remains the same but Qwen may be unavailable.
+- The registry contains only the public tunnel URL, never the API token.
+- Vercel Hobby Functions have a maximum duration of five minutes. Very long generations can time out.
